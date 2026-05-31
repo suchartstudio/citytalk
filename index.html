@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>เสียงขอนแก่น - Khon Kaen Voice</title>
+  
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  
+  <style>
+    body, html { margin: 0; padding: 0; font-family: 'Chakra Petch', sans-serif; height: 100%; }
+    #map { height: 100vh; width: 100vw; z-index: 1; }
+    
+    /* Popup Modal Styles */
+    #vote-modal {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.8); z-index: 1000;
+      display: flex; justify-content: center; align-items: center;
+    }
+    .modal-content {
+      background: white; padding: 20px; border-radius: 12px;
+      width: 90%; max-width: 400px; text-align: center;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+    }
+    .countdown { font-size: 1.2em; color: #ff5722; font-weight: 600; margin: 10px 0; }
+    textarea { width: 100%; height: 80px; margin-top: 10px; font-family: 'Chakra Petch'; padding: 8px; box-sizing: border-box; }
+    .btn-group { display: flex; gap: 10px; margin-top: 15px; }
+    button { flex: 1; padding: 12px; border: none; border-radius: 8px; font-family: 'Chakra Petch'; font-size: 1em; font-weight: 600; cursor: pointer; }
+    .btn-agree { background: #4CAF50; color: white; }
+    .btn-disagree { background: #F44336; color: white; }
+    
+    #alert-msg { display: none; color: #F44336; margin-top: 10px; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <div id="map"></div>
+
+  <div id="vote-modal">
+    <div class="modal-content">
+      <h2 id="question-text">กำลังโหลดคำถาม...</h2>
+      <div class="countdown" id="timer">เหลือเวลา: -- วัน -- ชม. -- นาที</div>
+      <div id="alert-msg"></div>
+      
+      <div id="vote-form" style="display: none;">
+        <textarea id="comment" placeholder="แสดงความคิดเห็นเพิ่มเติม (ถ้ามี)"></textarea>
+        <div class="btn-group">
+          <button class="btn-agree" onclick="submitVote('agree')">เห็นด้วย</button>
+          <button class="btn-disagree" onclick="submitVote('disagree')">ไม่เห็นด้วย</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getDatabase, ref, onValue, push, set } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDMptdLpLEdbeVFKZj82M0gyoV2m_2y5Pk",
+      authDomain: "suchartstudio-9a78d.firebaseapp.com",
+      databaseURL: "https://suchartstudio-9a78d-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "suchartstudio-9a78d",
+      storageBucket: "suchartstudio-9a78d.firebasestorage.app",
+      messagingSenderId: "953369646185",
+      appId: "1:953369646185:web:7781dee3c9aef7766ebef8"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    // Initialize Map (Center at Khon Kaen)
+    const map = L.map('map').setView([16.4322, 102.8236], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let userLat = null, userLng = null;
+    let isUserInBounds = false;
+
+    // Bounding Box อำเภอเมืองขอนแก่น (คร่าวๆ)
+    const kkBounds = {
+      latMin: 16.3000, latMax: 16.5500,
+      lngMin: 102.7000, lngMax: 102.9500
+    };
+
+    // Get User Location
+    navigator.geolocation.getCurrentPosition(pos => {
+      userLat = pos.coords.latitude;
+      userLng = pos.coords.longitude;
+      
+      if(userLat >= kkBounds.latMin && userLat <= kkBounds.latMax && 
+         userLng >= kkBounds.lngMin && userLng <= kkBounds.lngMax) {
+        isUserInBounds = true;
+        document.getElementById('vote-form').style.display = 'block';
+      } else {
+        const alertBox = document.getElementById('alert-msg');
+        alertBox.style.display = 'block';
+        alertBox.innerText = "คุณอยู่นอกพื้นที่อำเภอเมืองขอนแก่น (สามารถดูผลโหวตได้เท่านั้น)";
+        setTimeout(() => { document.getElementById('vote-modal').style.display = 'none'; }, 5000);
+      }
+    }, err => {
+      alert("กรุณาเปิดการระบุตำแหน่ง (Location) เพื่อร่วมโหวต");
+    });
+
+    // Fetch Question & Timer
+    onValue(ref(db, 'question'), (snapshot) => {
+      const data = snapshot.val();
+      if(data) {
+        document.getElementById('question-text').innerText = data.text;
+        startCountdown(data.endTime);
+      }
+    });
+
+    // Fetch Votes for Map
+    onValue(ref(db, 'votes'), (snapshot) => {
+      // Clear old markers (if any complex logic, normally use a LayerGroup)
+      snapshot.forEach(child => {
+        const vote = child.val();
+        const color = vote.choice === 'agree' ? '#4CAF50' : '#F44336';
+        
+        L.circleMarker([vote.lat, vote.lng], {
+          radius: 8, fillColor: color, color: "#fff", weight: 1, opacity: 1, fillOpacity: 0.8
+        }).addTo(map).bindPopup(`<b>${vote.choice === 'agree' ? 'เห็นด้วย' : 'ไม่เห็นด้วย'}</b><br>${vote.comment || ''}`);
+      });
+    });
+
+    function startCountdown(endTime) {
+      setInterval(() => {
+        const now = new Date().getTime();
+        const distance = endTime - now;
+        
+        if (distance < 0) {
+          document.getElementById('timer').innerText = "หมดเวลาโหวต";
+          document.getElementById('vote-form').style.display = 'none';
+          return;
+        }
+
+        const days = Math.floor(distance / (1000 * 60 * 60 * 24));
+        const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+        const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+        document.getElementById('timer').innerText = `เหลือเวลา: ${days} วัน ${hours} ชม. ${minutes} นาที`;
+      }, 1000);
+    }
+
+    // Expose function to global scope for HTML buttons
+    window.submitVote = function(choice) {
+      if(!isUserInBounds) return;
+      
+      const comment = document.getElementById('comment').value;
+      const voteRef = push(ref(db, 'votes'));
+      
+      set(voteRef, {
+        choice: choice,
+        comment: comment,
+        lat: userLat,
+        lng: userLng,
+        timestamp: Date.now()
+      }).then(() => {
+        document.getElementById('vote-modal').style.display = 'none';
+        alert("ขอบคุณสำหรับความคิดเห็น!");
+        // เลื่อนแผนที่ไปจุดที่โหวต
+        map.flyTo([userLat, userLng], 15);
+      });
+    };
+  </script>
+</body>
+</html>

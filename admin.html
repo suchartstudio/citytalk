@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Admin - Khon Kaen Voice</title>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Chakra Petch', sans-serif; padding: 20px; background: #f5f5f5; }
+    .card { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+    input[type="text"] { width: 100%; padding: 10px; font-family: 'Chakra Petch'; margin: 10px 0; box-sizing: border-box; }
+    button { padding: 10px 20px; background: #2196F3; color: white; border: none; border-radius: 5px; cursor: pointer; font-family: 'Chakra Petch'; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+    th { background-color: #f2f2f2; }
+    .stat { font-size: 1.2em; font-weight: 600; }
+    .agree-text { color: #4CAF50; }
+    .disagree-text { color: #F44336; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2>ตั้งคำถามประจำสัปดาห์</h2>
+    <input type="text" id="new-question" placeholder="พิมพ์คำถามที่นี่...">
+    <button onclick="setNewQuestion()">เริ่มโหวต (7 วัน)</button>
+  </div>
+
+  <div class="card">
+    <h2>รายงานผลโหวต</h2>
+    <p class="stat agree-text">เห็นด้วย: <span id="count-agree">0</span> โหวต</p>
+    <p class="stat disagree-text">ไม่เห็นด้วย: <span id="count-disagree">0</span> โหวต</p>
+    
+    <table>
+      <thead><tr><th>การตัดสินใจ</th><th>ความคิดเห็น</th><th>วันที่/เวลา</th></tr></thead>
+      <tbody id="report-table"></tbody>
+    </table>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
+    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
+
+    const firebaseConfig = { /* ใส่ Config ของ Firebase ของคุณตรงนี้ */ };
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    window.setNewQuestion = function() {
+      const qText = document.getElementById('new-question').value;
+      if(!qText) return alert("กรุณาใส่คำถาม");
+      
+      const endTime = Date.now() + (7 * 24 * 60 * 60 * 1000); // บวกไป 7 วัน
+      
+      set(ref(db, 'question'), { text: qText, endTime: endTime })
+        .then(() => {
+          // ล้างข้อมูลโหวตเก่าทิ้งเมื่อตั้งคำถามใหม่
+          set(ref(db, 'votes'), null);
+          alert("ตั้งคำถามใหม่เรียบร้อยแล้ว!");
+          document.getElementById('new-question').value = '';
+        });
+    };
+
+    onValue(ref(db, 'votes'), (snapshot) => {
+      let agreeCount = 0; let disagreeCount = 0;
+      const tbody = document.getElementById('report-table');
+      tbody.innerHTML = ''; // Clear table
+
+      snapshot.forEach(child => {
+        const vote = child.val();
+        if(vote.choice === 'agree') agreeCount++;
+        else disagreeCount++;
+
+        const date = new Date(vote.timestamp).toLocaleString('th-TH');
+        const choiceText = vote.choice === 'agree' ? '<span class="agree-text">เห็นด้วย</span>' : '<span class="disagree-text">ไม่เห็นด้วย</span>';
+        
+        tbody.innerHTML += `<tr><td>${choiceText}</td><td>${vote.comment || '-'}</td><td>${date}</td></tr>`;
+      });
+
+      document.getElementById('count-agree').innerText = agreeCount;
+      document.getElementById('count-disagree').innerText = disagreeCount;
+    });
+  </script>
+</body>
+</html>
