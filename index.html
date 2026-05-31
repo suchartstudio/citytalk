@@ -12,6 +12,25 @@
     body, html { margin: 0; padding: 0; font-family: 'Chakra Petch', sans-serif; height: 100%; }
     #map { height: 100vh; width: 100vw; z-index: 1; }
     
+    /* Stats Panel Styles */
+    #stats-panel {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(255, 255, 255, 0.95);
+      padding: 15px;
+      border-radius: 10px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      z-index: 999;
+      min-width: 140px;
+      pointer-events: none;
+    }
+    .stat-title { font-size: 0.9em; color: #666; margin-bottom: 5px; }
+    .stat-total { font-size: 1.5em; font-weight: 600; border-bottom: 1px solid #eee; padding-bottom: 8px; margin-bottom: 8px; }
+    .stat-item { font-size: 1.1em; font-weight: 600; margin-bottom: 5px; display: flex; justify-content: space-between; gap: 15px; }
+    .text-agree { color: #4CAF50; }
+    .text-disagree { color: #F44336; }
+
     /* Popup Modal Styles */
     #vote-modal {
       position: absolute; top: 0; left: 0; width: 100%; height: 100%;
@@ -24,7 +43,7 @@
       box-shadow: 0 4px 15px rgba(0,0,0,0.2);
     }
     .countdown { font-size: 1.2em; color: #ff5722; font-weight: 600; margin: 10px 0; }
-    textarea { width: 100%; height: 80px; margin-top: 10px; font-family: 'Chakra Petch'; padding: 8px; box-sizing: border-box; }
+    textarea { width: 100%; height: 80px; margin-top: 10px; font-family: 'Chakra Petch'; padding: 8px; box-sizing: border-box; border-radius: 6px; border: 1px solid #ccc; }
     .btn-group { display: flex; gap: 10px; margin-top: 15px; }
     button { flex: 1; padding: 12px; border: none; border-radius: 8px; font-family: 'Chakra Petch'; font-size: 1em; font-weight: 600; cursor: pointer; }
     .btn-agree { background: #4CAF50; color: white; }
@@ -34,6 +53,19 @@
   </style>
 </head>
 <body>
+
+  <div id="stats-panel">
+    <div class="stat-title">ผู้ร่วมโหวตทั้งหมด</div>
+    <div class="stat-total"><span id="total-votes">0</span> คน</div>
+    <div class="stat-item text-agree">
+      <span>เห็นด้วย:</span>
+      <span id="percent-agree">0%</span>
+    </div>
+    <div class="stat-item text-disagree">
+      <span>ไม่เห็นด้วย:</span>
+      <span id="percent-disagree">0%</span>
+    </div>
+  </div>
 
   <div id="map"></div>
 
@@ -65,7 +97,8 @@
       projectId: "suchartstudio-9a78d",
       storageBucket: "suchartstudio-9a78d.firebasestorage.app",
       messagingSenderId: "953369646185",
-      appId: "1:953369646185:web:7781dee3c9aef7766ebef8"
+      appId: "1:953369646185:web:7781dee3c9aef7766ebef8",
+      measurementId: "G-XY9X7SYFXN"
     };
 
     const app = initializeApp(firebaseConfig);
@@ -76,6 +109,9 @@
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '© OpenStreetMap'
     }).addTo(map);
+
+    // LayerGroup สำหรับจัดการจุด Marker
+    const markersLayer = L.layerGroup().addTo(map);
 
     let userLat = null, userLng = null;
     let isUserInBounds = false;
@@ -103,6 +139,8 @@
       }
     }, err => {
       alert("กรุณาเปิดการระบุตำแหน่ง (Location) เพื่อร่วมโหวต");
+      // ให้ดูแผนที่ได้แม้ไม่เปิด Location
+      setTimeout(() => { document.getElementById('vote-modal').style.display = 'none'; }, 3000);
     });
 
     // Fetch Question & Timer
@@ -114,25 +152,52 @@
       }
     });
 
-    // Fetch Votes for Map
+    // Fetch Votes for Map & Calculate Stats
     onValue(ref(db, 'votes'), (snapshot) => {
-      // Clear old markers (if any complex logic, normally use a LayerGroup)
+      // ล้างจุดเก่าบนแผนที่
+      markersLayer.clearLayers();
+
+      let totalVotes = 0;
+      let agreeCount = 0;
+      let disagreeCount = 0;
+
       snapshot.forEach(child => {
         const vote = child.val();
+        totalVotes++;
+        
+        if (vote.choice === 'agree') {
+          agreeCount++;
+        } else {
+          disagreeCount++;
+        }
+        
         const color = vote.choice === 'agree' ? '#4CAF50' : '#F44336';
+        const labelText = vote.choice === 'agree' ? 'เห็นด้วย' : 'ไม่เห็นด้วย';
         
         L.circleMarker([vote.lat, vote.lng], {
           radius: 8, fillColor: color, color: "#fff", weight: 1, opacity: 1, fillOpacity: 0.8
-        }).addTo(map).bindPopup(`<b>${vote.choice === 'agree' ? 'เห็นด้วย' : 'ไม่เห็นด้วย'}</b><br>${vote.comment || ''}`);
+        }).bindPopup(`<b>${labelText}</b><br>${vote.comment || ''}`)
+          .addTo(markersLayer);
       });
+
+      // คำนวณเปอร์เซ็นต์
+      const percentAgree = totalVotes > 0 ? Math.round((agreeCount / totalVotes) * 100) : 0;
+      const percentDisagree = totalVotes > 0 ? Math.round((disagreeCount / totalVotes) * 100) : 0;
+
+      // อัปเดตตัวเลขแสดงผลบนหน้าจอ
+      document.getElementById('total-votes').innerText = totalVotes;
+      document.getElementById('percent-agree').innerText = `${percentAgree}%`;
+      document.getElementById('percent-disagree').innerText = `${percentDisagree}%`;
     });
 
+    // Timer Logic
     function startCountdown(endTime) {
-      setInterval(() => {
+      const timerInterval = setInterval(() => {
         const now = new Date().getTime();
         const distance = endTime - now;
         
         if (distance < 0) {
+          clearInterval(timerInterval);
           document.getElementById('timer').innerText = "หมดเวลาโหวต";
           document.getElementById('vote-form').style.display = 'none';
           return;
@@ -145,7 +210,7 @@
       }, 1000);
     }
 
-    // Expose function to global scope for HTML buttons
+    // Submit Vote Function
     window.submitVote = function(choice) {
       if(!isUserInBounds) return;
       
@@ -161,7 +226,6 @@
       }).then(() => {
         document.getElementById('vote-modal').style.display = 'none';
         alert("ขอบคุณสำหรับความคิดเห็น!");
-        // เลื่อนแผนที่ไปจุดที่โหวต
         map.flyTo([userLat, userLng], 15);
       });
     };
