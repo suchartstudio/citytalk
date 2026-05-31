@@ -40,10 +40,22 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
     import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js";
 
-    const firebaseConfig = { /* ใส่ Config ของ Firebase ของคุณตรงนี้ */ };
+    // ใส่ Config ของคุณให้ครบถ้วนตรงนี้
+    const firebaseConfig = {
+      apiKey: "AIzaSyDMptdLpLEdbeVFKZj82M0gyoV2m_2y5Pk",
+      authDomain: "suchartstudio-9a78d.firebaseapp.com",
+      databaseURL: "https://suchartstudio-9a78d-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "suchartstudio-9a78d",
+      storageBucket: "suchartstudio-9a78d.firebasestorage.app",
+      messagingSenderId: "953369646185",
+      appId: "1:953369646185:web:7781dee3c9aef7766ebef8",
+      measurementId: "G-XY9X7SYFXN"
+    };
+
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
 
+    // ฟังก์ชันสำหรับปุ่ม "เริ่มโหวต"
     window.setNewQuestion = function() {
       const qText = document.getElementById('new-question').value;
       if(!qText) return alert("กรุณาใส่คำถาม");
@@ -56,9 +68,14 @@
           set(ref(db, 'votes'), null);
           alert("ตั้งคำถามใหม่เรียบร้อยแล้ว!");
           document.getElementById('new-question').value = '';
+        })
+        .catch((error) => {
+          console.error("Error setting new question: ", error);
+          alert("เกิดข้อผิดพลาดในการบันทึกคำถาม");
         });
     };
 
+    // ดึงข้อมูลรายงานผลโหวตมาแสดง
     onValue(ref(db, 'votes'), (snapshot) => {
       let agreeCount = 0; let disagreeCount = 0;
       const tbody = document.getElementById('report-table');
